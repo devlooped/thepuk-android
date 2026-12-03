@@ -1,8 +1,8 @@
 # Train your own wake word
 
 How the puk's own wake words, «Che puk» and «Hey puk», were trained, as scripts anyone can run for those words or
-one of their own. This repository has the recipe, not the models: train yours and build with it
-([Putting it in](#putting-it-in)). It is [microWakeWord](https://github.com/kahrendt/microWakeWord)'s recipe
+one of their own. This repository has the recipe, not the puk's models: it ships ESPHome's «Hey Jarvis» instead
+(`../hey_jarvis.*`). Train yours and build with it ([Putting it in](#putting-it-in)). It is [microWakeWord](https://github.com/kahrendt/microWakeWord)'s recipe
 (its training notebook, as scripts) with synthetic speech only: every clip of the word is made by
 [piper-sample-generator](https://github.com/rhasspy/piper-sample-generator) from Piper voices. Nobody's voice is
 recorded or collected.
@@ -126,11 +126,12 @@ test clips are synthetic, so try it on the device and tune it there (below).
 
 ## Putting it in
 
-`export.py` writes `<model>.tflite` and `<model>.json` side by side. Then build with them:
+`export.py` writes `<model>.tflite` and `<model>.json` side by side. Then build with them, alone or next to the
+default «Hey Jarvis» (a list replaces the default, so name it to keep it):
 
 ```powershell
-pwsh port\build.ps1 -WakeWord "$PWD\words\che_puk.json;$PWD\words\my_word.json"   # or one manifest
-.\gradlew :app:assembleDebug -Pthepuk.wakeword="words/che_puk.json;words/my_word.json"   # relative to the root project
+pwsh port\build.ps1 -WakeWord "$PWD\words\my_word.json;$PWD\port\wakeword\hey_jarvis.json"   # or one manifest
+.\gradlew :app:assembleDebug "-Pthepuk.wakeword=words/my_word.json;port/wakeword/hey_jarvis.json"   # relative to the root project
 ```
 
 The words must share the feature step (10 ms here). On a device, tune without rebuilding:
@@ -143,7 +144,8 @@ README](../../README.md#wake-word).
 
 The scripts are MIT, like the rest of this repository. They download every dataset from its source, under that
 source's terms; no audio is in the repository. **A model trained with the recipe as it is is for non-commercial use:**
-some of its data says so, which is why this repository has no trained model. Not legal advice; check for yourself.
+some of its data says so, which is why this repository doesn't ship the puk's own models. Not legal advice; check for
+yourself.
 
 | Data | Used for | License |
 |---|---|---|

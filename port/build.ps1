@@ -6,7 +6,7 @@
 #   pwsh port\build.ps1 -Abi x86_64                      # an emulator
 #   pwsh port\build.ps1 -Core D:\src\thepuk              # from a working copy of the core
 #   pwsh port\build.ps1 -DeviceNoun frame                # what the settings page calls the device
-#   pwsh port\build.ps1 -WakeWord "a.json;b.json"        # wake words (none by default: see wakeword\train)
+#   pwsh port\build.ps1 -WakeWord "a.json;b.json"        # other wake words than "Hey Jarvis" ("off": none)
 #   pwsh port\build.ps1 -CMake C:\tools\cmake\bin\cmake.exe  # this CMake, not the newest one found
 #   pwsh port\build.ps1 -Clean                           # rebuild everything, dependencies too
 #
@@ -24,9 +24,9 @@ param(
     [string]$BuildType = "Release",
     [string]$DeviceNoun = "device",
     # The wake words: microWakeWord manifests (JSON), each next to its .tflite, separated by ; (or a PowerShell array).
-    # Any of them starts a conversation. "off" or empty (the default: this repository has no trained model; train one
-    # with wakeword\train): no wake word. A manifest that isn't there is an error.
-    [string[]]$WakeWord = @("off"),
+    # Any of them starts a conversation. Default: "Hey Jarvis" (ESPHome's model, Apache 2.0); your own words come from
+    # wakeword\train. "off" or empty: no wake word. A manifest that isn't there is an error.
+    [string[]]$WakeWord = @((Join-Path $PSScriptRoot "wakeword\hey_jarvis.json")),
     [string]$CMake = "",  # a cmake executable; default: the newest one found (see above)
     [switch]$Clean
 )

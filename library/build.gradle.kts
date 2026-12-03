@@ -9,8 +9,8 @@ plugins {
 //                   cmake/thepuk_core.cmake); default: the core submodule
 //   thepuk.abis     the ABIs, comma-separated; default: armeabi-v7a,arm64-v8a
 //   thepuk.noun     what the settings page calls the device; default: device
-//   thepuk.wakeword the wake words, manifests (JSON) separated by ; ("off": none); default: none
-//                   (this repository has no trained model: port/wakeword/train has the recipe)
+//   thepuk.wakeword the wake words, manifests (JSON) separated by ; ("off": none); default: "Hey Jarvis"
+//                   (ESPHome's model); port/wakeword/train makes your own
 //   thepuk.cmake    the cmake executable to build with; default: the newest one build.ps1 finds
 //   thepuk.native   "skip": don't run build.ps1, pack whatever port/build/out has (CI builds it in its own step)
 // Paths in these properties are relative to the root project: the one that includes this module, which may be

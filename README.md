@@ -24,7 +24,7 @@ Part of **[open puk](https://puk.bot/open/)**, the puk's open-source side: the [
 - **Your bots, synced.** Sign in to your Grok Bot account (QR code on *the puk*) and your bots appear with their names, avatars, custom photos, and voices.
 - **Real voice calls.** Tap and talk: speech-to-speech on xAI's realtime API, in the bot's voice and with its instructions. Tap to stop it.
 - **Real work.** Ask for something that needs tools (web, mail, another bot) and it is handed to the bot's own chat, with its memory and tools. *The puk* speaks the result when it lands.
-- **Wake words.** Say a wake word, such as **"Che puk"** or **"Hey puk"**, to start talking without touching the screen. Bring your own model: the repository has the [recipe to train one](port/wakeword/train/README.md), not trained models.
+- **Wake words.** Say **"Hey Jarvis"** to start talking without touching the screen, or [train a word of your own](#your-own-wake-word).
 - **Jarvis mode.** Optional HUD ring instead of avatars, where every tap talks to one chief bot ([details](https://github.com/devlooped/thepuk/blob/main/doc/usage.md#jarvis-mode)).
 - **Touch or a TV remote.** On a TV, the remote's centre button taps, and left and right change bot.
 - **A widget for your own app.** `ThePukWidget` is a Jetpack Compose widget you can put in a dashboard, a launcher or a kiosk app.
@@ -69,10 +69,32 @@ Build options, as `-P<name>=<value>`:
 | `thepuk.abis` | ABIs to build, comma-separated (add `x86_64` for the emulator) |
 | `thepuk.core` | Build from another checkout of the core, or of a project that embeds it with its own `cmake/thepuk_core.cmake` |
 | `thepuk.noun` | What the settings page calls the device ("device" by default) |
-| `thepuk.wakeword` | Wake word models: their manifests, separated by `;` ([train one](port/wakeword/train/README.md)); none by default |
+| `thepuk.wakeword` | Wake words: their manifests, separated by `;` ("Hey Jarvis" by default; `off` for none; [your own](#your-own-wake-word)) |
 | `thepuk.native=skip` | Don't build `libthepuk.so`; pack what `port/build/out` already has |
 
 The native library on its own: `pwsh port/build.ps1`. The library as an AAR: `./gradlew :library:assembleRelease`.
+
+## Your own wake word
+
+*The puk* listens for **"Hey Jarvis"** out of the box: [ESPHome's model](https://github.com/esphome/micro-wake-word-models)
+(Apache 2.0, weights included; [notice](port/wakeword/NOTICE-hey_jarvis)). To have it answer to a word of your own:
+
+1. **Train it** with the recipe in [port/wakeword/train](port/wakeword/train/README.md): synthetic voices only, nobody
+   records anything. It ends with two files, `my_word.tflite` and `my_word.json` (the manifest: name, cutoff, window).
+   Any other microWakeWord model works too, such as ESPHome's "Okay Nabu" or "Alexa".
+2. **Build with it**, alone or next to "Hey Jarvis" (each word in the list starts a conversation):
+
+   ```powershell
+   ./gradlew :app:assembleDebug "-Pthepuk.wakeword=words/my_word.json;port/wakeword/hey_jarvis.json"
+   ```
+
+   Paths are relative to the root project. With `pwsh port/build.ps1`, it is `-WakeWord "a.json;b.json"`.
+3. **Tune it on the device**, without rebuilding: `adb shell setprop debug.thepuk.wakeword "my=0.8"` sets its cutoff
+   (by the first word of its name), and `adb logcat -s thepuk | grep wakeword` shows each time it was heard, with its
+   score, and the near misses. Put the cutoff that works in the manifest.
+
+The data the recipe downloads comes with its own licenses, some of them non-commercial: see
+[Data and licenses](port/wakeword/train/README.md#data-and-licenses) before shipping a model.
 
 ## Embedding the widget
 
