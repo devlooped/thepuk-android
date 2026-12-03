@@ -7,9 +7,9 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License"></a>
 </p>
 
-**thepuk for Android: the open-source voice puck we affectionately call the puk, on any Android screen.** The same code as the [ESP32-S3 firmware](https://github.com/devlooped/thepuk), running as a round widget on a tablet, a TV or a photo frame: swipe to pick a bot, tap to talk, and it answers out loud in its own voice while the words stream on screen.
+**thepuk for Android: the open-source voice puk we affectionately call the puk, on any Android screen.** The same code as the [ESP32-S3 firmware](https://github.com/devlooped/thepuk), running as a round widget on a tablet, a TV or a photo frame: swipe to pick a bot, tap to talk, and it answers out loud in its own voice while the words stream on screen.
 
-Part of **[open puk](https://puk.bot/open/)**, the puk's open-source side: the [firmware](https://github.com/devlooped/thepuk) and thepuk for Android.
+Part of **[open puk](https://puk.bot/open/)**, the puk's open-source side: the [firmware](https://github.com/devlooped/thepuk) and thepuk for Android. More about the puk at [puk.bot](https://puk.bot).
 
 <p align="center">
   <img src="doc/media/jarvis.png" width="220" alt="Jarvis mode: one chief bot behind a HUD ring">
