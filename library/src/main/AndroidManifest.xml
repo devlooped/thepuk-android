@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Grok Bot and its voice calls -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Whether there is a network, and the Wi-Fi's signal for the puk's status line -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- The microphone: the app asks for it at run time (without it the puk hears silence) -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!-- Neither a touch screen nor a microphone is required to install: TV boxes have a remote, and a USB mic can come later -->
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
+</manifest>

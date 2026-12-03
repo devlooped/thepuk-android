@@ -1,0 +1,53 @@
+# Builds libthepuk.so (armeabi-v7a, arm64-v8a, x86_64), the library's AAR and the sample app's debug APK.
+#
+# The core (core/, devlooped/thepuk) is a submodule. While it is a private repository, this repository's own token
+# can't fetch it: set a CORE_TOKEN secret (a fine-grained token, or a GitHub App's, that can read devlooped/thepuk's
+# contents). Once the core is public, no secret is needed.
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true  # the core only: its own ESP-IDF submodule is never fetched (update = none)
+          token: ${{ secrets.CORE_TOKEN || github.token }}
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            port/build/src
+            port/build/deps
+          key: deps-${{ runner.os }}-${{ hashFiles('port/build.ps1') }}
+
+      - name: libthepuk.so
+        shell: pwsh
+        run: ./port/build.ps1 -Abi armeabi-v7a,arm64-v8a,x86_64
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: AAR and APK
+        run: ./gradlew --no-daemon :library:assembleRelease :app:assembleDebug -Pthepuk.native=skip -Pthepuk.abis=armeabi-v7a,arm64-v8a,x86_64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thepuk-android
+          path: |
+            port/build/out/
+            library/build/outputs/aar/*.aar
+            app/build/outputs/apk/debug/*.apk

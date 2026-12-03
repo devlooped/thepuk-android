@@ -1,0 +1,21 @@
+# Builds
+build/
+port/build/
+.gradle/
+.kotlin/
+.cxx/
+*.apk
+*.aab
+*.so
+
+# This machine's own
+local.properties
+.idea/
+*.iml
+captures/
+
+# Signing keys and secrets
+*.jks
+*.keystore
+*.p12
+.env*

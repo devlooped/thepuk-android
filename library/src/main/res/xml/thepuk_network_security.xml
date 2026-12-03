@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The puk's settings page is served by the library on http://127.0.0.1 (this device only), without TLS. Android 9 and
+  later refuse plain HTTP unless the app allows it: this allows it for 127.0.0.1 only. Use it as the app's
+  android:networkSecurityConfig, or add the same domain-config to the app's own.
+-->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+    </domain-config>
+</network-security-config>
