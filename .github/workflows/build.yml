@@ -18,10 +18,17 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
+      # This repository with its own token; the core with CORE_TOKEN, which may only read devlooped/thepuk.
       - uses: actions/checkout@v4
         with:
-          submodules: true  # the core only: its own ESP-IDF submodule is never fetched (update = none)
-          token: ${{ secrets.CORE_TOKEN || github.token }}
+          persist-credentials: false
+
+      - name: The core
+        env:
+          CORE_TOKEN: ${{ secrets.CORE_TOKEN || github.token }}
+        run: |
+          git config --global url."https://x-access-token:${CORE_TOKEN}@github.com/devlooped/thepuk.git".insteadOf "https://github.com/devlooped/thepuk.git"
+          git submodule update --init core  # not --recursive: the core's own ESP-IDF submodule isn't needed
 
       - uses: actions/setup-java@v4
         with:
