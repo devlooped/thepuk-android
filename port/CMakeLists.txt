@@ -42,22 +42,69 @@ list(FILTER _curl_libs EXCLUDE REGEX "stdc\\+\\+")
 set_target_properties(${_curl} PROPERTIES INTERFACE_LINK_LIBRARIES "${_curl_libs}")
 
 # --- Wake word (wakeword.cpp): TensorFlow Lite Micro and its audio microfrontend, from third_party/tflm --------
-# A microWakeWord model and its manifest (JSON). Without one, wakeword_off.cpp: no wake word.
-set(WAKEWORD_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/wakeword/che_puk.json" CACHE FILEPATH "The wake word's manifest")
+# One or more microWakeWord models, each a manifest (JSON) next to its .tflite, as a list (;). Each is a wake word of
+# its own and any of them starts a conversation. Empty or "off": wakeword_off.cpp, no wake word. A manifest in the list
+# that isn't there stops the build. Every manifest's numbers (name, cutoff, window, arena) go into wakeword_models.inc
+# in the build folder, which wakeword.cpp and wakeword_model.S include; the models share the features, so their
+# feature_step_size must be the same.
+set(WAKEWORD_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/wakeword/che_puk.json;${CMAKE_CURRENT_SOURCE_DIR}/wakeword/hey_puk.json"
+    CACHE STRING "The wake words' manifests (a list separated by ;), or off")
 set(TFLM_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/tflm" CACHE PATH "TensorFlow Lite Micro sources")
 set(WAKEWORD_SOURCES wakeword_off.cpp)
-file(TO_CMAKE_PATH "${WAKEWORD_MANIFEST}" WAKEWORD_MANIFEST)  # forward slashes: .incbin reads backslashes as escapes
-if(EXISTS "${WAKEWORD_MANIFEST}" AND EXISTS "${TFLM_ROOT}/tensorflow/lite/micro/micro_interpreter.h")
-    file(READ "${WAKEWORD_MANIFEST}" _ww)
+set(_ww_list "${WAKEWORD_MANIFEST}")
+if(_ww_list STREQUAL "off")
+    set(_ww_list "")
+endif()
+list(FILTER _ww_list EXCLUDE REGEX "^ *$")
+set(_ww_inc "")
+set(_ww_files "")
+set(_ww_keys "")
+set(_ww_step "")
+set(_ww_count 0)
+foreach(_ww_manifest IN LISTS _ww_list)
+    file(TO_CMAKE_PATH "${_ww_manifest}" _ww_manifest)  # forward slashes: .incbin reads backslashes as escapes
+    if(NOT EXISTS "${_ww_manifest}")
+        message(FATAL_ERROR "wake word manifest not found: '${_ww_manifest}' (WAKEWORD_MANIFEST is '${WAKEWORD_MANIFEST}')")
+    endif()
+    file(READ "${_ww_manifest}" _ww)
     string(JSON _ww_name GET "${_ww}" wake_word)
     string(JSON _ww_model GET "${_ww}" model)
     string(JSON _ww_cutoff GET "${_ww}" micro probability_cutoff)
     string(JSON _ww_window GET "${_ww}" micro sliding_window_size)
-    string(JSON _ww_step GET "${_ww}" micro feature_step_size)
+    string(JSON _ww_s GET "${_ww}" micro feature_step_size)
     string(JSON _ww_arena GET "${_ww}" micro tensor_arena_size)
-    get_filename_component(_ww_dir "${WAKEWORD_MANIFEST}" DIRECTORY)
+    get_filename_component(_ww_dir "${_ww_manifest}" DIRECTORY)
     set(_ww_file "${_ww_dir}/${_ww_model}")
-    message(STATUS "wake word \"${_ww_name}\": ${_ww_file}, cutoff ${_ww_cutoff} over ${_ww_window}")
+    if(NOT EXISTS "${_ww_file}")
+        message(FATAL_ERROR "wake word model not found: '${_ww_file}' (from ${_ww_manifest})")
+    endif()
+    if(_ww_step STREQUAL "")
+        set(_ww_step ${_ww_s})
+    elseif(NOT _ww_s EQUAL _ww_step)
+        message(FATAL_ERROR "${_ww_manifest}: feature_step_size ${_ww_s}, but the other wake words' is ${_ww_step}")
+    endif()
+    # Its key for debug.thepuk.wakeword (che=0.4): the wake word's first word, lowercase.
+    string(REGEX MATCH "^[A-Za-z0-9]+" _ww_key "${_ww_name}")
+    string(TOLOWER "${_ww_key}" _ww_key)
+    if(_ww_key IN_LIST _ww_keys)
+        set(_ww_key "${_ww_key}${_ww_count}")
+    endif()
+    list(APPEND _ww_keys "${_ww_key}")
+    list(APPEND _ww_files "${_ww_file}")
+    string(APPEND _ww_inc "WAKEWORD_MODEL(${_ww_count}, \"${_ww_file}\", \"${_ww_name}\", \"${_ww_key}\", "
+        "(float)(${_ww_cutoff}), ${_ww_window}, ${_ww_arena})\n")
+    math(EXPR _ww_count "${_ww_count} + 1")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_ww_manifest}")
+    message(STATUS "wake word \"${_ww_name}\" (${_ww_key}): ${_ww_file}, cutoff ${_ww_cutoff} over ${_ww_window}")
+endforeach()
+if(_ww_count GREATER 0 AND NOT EXISTS "${TFLM_ROOT}/tensorflow/lite/micro/micro_interpreter.h")
+    message(STATUS "no TensorFlow Lite Micro in ${TFLM_ROOT}: no wake word")
+    set(_ww_count 0)
+endif()
+if(_ww_count GREATER 0)
+    # WAKEWORD_MODEL(index, model file, name, key, cutoff, window, arena), one line per wake word.
+    file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/wakeword_models.inc"
+        CONTENT "// Made by CMakeLists.txt from WAKEWORD_MANIFEST.\n${_ww_inc}" @ONLY)
 
     file(GLOB_RECURSE _tflm_src "${TFLM_ROOT}/tensorflow/*.cc" "${TFLM_ROOT}/tensorflow/*.c")
     list(FILTER _tflm_src EXCLUDE REGEX "/microfrontend/|/micro/debug_log\.cc$")
@@ -78,14 +125,11 @@ if(EXISTS "${WAKEWORD_MANIFEST}" AND EXISTS "${TFLM_ROOT}/tensorflow/lite/micro/
 
     set(WAKEWORD_SOURCES wakeword.cpp wakeword_model.S)
     set_source_files_properties(wakeword_model.S PROPERTIES
-        COMPILE_DEFINITIONS "WAKEWORD_MODEL_FILE=\"${_ww_file}\""
-        OBJECT_DEPENDS "${_ww_file}")
-    set(WAKEWORD_DEFS "WAKEWORD_NAME=\"${_ww_name}\"" WAKEWORD_CUTOFF=${_ww_cutoff}f
-        WAKEWORD_WINDOW=${_ww_window} WAKEWORD_STEP_MS=${_ww_step} WAKEWORD_ARENA=${_ww_arena})
+        OBJECT_DEPENDS "${_ww_files};${CMAKE_CURRENT_BINARY_DIR}/wakeword_models.inc")
+    set(WAKEWORD_DEFS WAKEWORD_MODELS=${_ww_count} WAKEWORD_STEP_MS=${_ww_step})
     set(WAKEWORD_LIBS tflm microfrontend)
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${WAKEWORD_MANIFEST}")
-else()
-    message(STATUS "no wake word (no ${WAKEWORD_MANIFEST})")
+elseif(_ww_list STREQUAL "")
+    message(STATUS "no wake word (WAKEWORD_MANIFEST is '${WAKEWORD_MANIFEST}')")
 endif()
 
 # --- libthepuk.so ---------------------------------------------------------------------------------------------
@@ -100,7 +144,7 @@ add_library(thepuk SHARED
     ${WAKEWORD_SOURCES}
 )
 target_compile_definitions(thepuk PRIVATE ${WAKEWORD_DEFS})
-target_include_directories(thepuk PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_include_directories(thepuk PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(thepuk PRIVATE thepuk_core ${WAKEWORD_LIBS} CURL::libcurl OpenSSL::SSL OpenSSL::Crypto
     log android jnigraphics aaudio)
 # Only the JNI entry points are exported; everything else (LVGL, curl, BoringSSL, WebRTC) stays inside.

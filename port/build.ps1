@@ -6,6 +6,7 @@
 #   pwsh port\build.ps1 -Abi x86_64                      # an emulator
 #   pwsh port\build.ps1 -Core D:\src\thepuk              # from a working copy of the core
 #   pwsh port\build.ps1 -DeviceNoun frame                # what the settings page calls the device
+#   pwsh port\build.ps1 -WakeWord "a.json;b.json"        # other wake words ("off": none)
 #   pwsh port\build.ps1 -Clean                           # rebuild everything, dependencies too
 #
 # Needs the Android SDK with an NDK (Android Studio installs both; ANDROID_HOME, or local.properties' sdk.dir), git,
@@ -19,8 +20,9 @@ param(
     [string]$Sdk = "",
     [string]$BuildType = "Release",
     [string]$DeviceNoun = "device",
-    # The wake word: a microWakeWord manifest (JSON) next to its .tflite. Missing: no wake word.
-    [string]$WakeWord = $(Join-Path $PSScriptRoot "wakeword\che_puk.json"),
+    # The wake words: microWakeWord manifests (JSON), each next to its .tflite, separated by ; (or a PowerShell array).
+    # Any of them starts a conversation. "off" or empty: no wake word. A manifest that isn't there is an error.
+    [string[]]$WakeWord = @((Join-Path $PSScriptRoot "wakeword\che_puk.json"), (Join-Path $PSScriptRoot "wakeword\hey_puk.json")),
     [switch]$Clean
 )
 $ErrorActionPreference = "Stop"
@@ -31,6 +33,12 @@ $BORINGSSL_TAG = "0.20261020.0"
 $CURL_TAG = "curl-8_22_0"
 
 $Core = (Resolve-Path $Core).Path
+$manifests = @($WakeWord | ForEach-Object { "$_" -split ";" } | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -ne "off" })
+$manifests = @($manifests | ForEach-Object {
+    if (-not (Test-Path -LiteralPath $_ -PathType Leaf)) { throw "wake word manifest not found: $_ (-WakeWord)" }
+    (Resolve-Path -LiteralPath $_).Path
+})
+$WakeWordList = if ($manifests.Count) { $manifests -join ";" } else { "off" }
 if (-not (Test-Path (Join-Path $Core "main/ext.h")) -and -not (Test-Path (Join-Path $Core "cmake/thepuk_core.cmake"))) {
     throw "$Core is not a thepuk checkout (main/ext.h) nor a project with cmake/thepuk_core.cmake (git submodule update --init core?)"
 }
@@ -138,7 +146,7 @@ foreach ($a in $Abi) {
     # thepuk itself.
     $b = Join-Path $Out "build-$a"
     $cjson = if ($env:IDF_PATH -and (Test-Path "$env:IDF_PATH/components/json/cJSON/cJSON.c")) { @("-DCJSON_DIR=$env:IDF_PATH/components/json/cJSON") } else { @() }
-    Invoke-Checked "configure thepuk" { & $cmake -S $PSScriptRoot -B $b @common @ssl @fetch @cjson "-DWAKEWORD_MANIFEST=$((Resolve-Path -LiteralPath $WakeWord -ErrorAction SilentlyContinue) ?? $WakeWord)" "-DCURL_DIR=$Deps/lib/cmake/CURL" "-DTHEPUK_CORE=$Core" "-DTHEPUK_DEVICE_NOUN=$DeviceNoun" | Out-Null }
+    Invoke-Checked "configure thepuk" { & $cmake -S $PSScriptRoot -B $b @common @ssl @fetch @cjson "-DWAKEWORD_MANIFEST:STRING=$WakeWordList" "-DCURL_DIR=$Deps/lib/cmake/CURL" "-DTHEPUK_CORE=$Core" "-DTHEPUK_DEVICE_NOUN=$DeviceNoun" | Out-Null }
     & $cmake --build $b
     if ($LASTEXITCODE -ne 0) { throw "build thepuk for $a failed (exit $LASTEXITCODE)" }
 

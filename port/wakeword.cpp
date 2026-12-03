@@ -1,17 +1,22 @@
-// Wake word for thepuk on the frame: saying it taps the puk, which starts a conversation, as a finger would.
+// Wake words for thepuk on the frame: saying one taps the puk, which starts a conversation, as a finger would.
 //
 // thepuk (hosted) reads the USB mic all the time through audio_aaudio.cpp, which hands every chunk here too
 // (wakeword_feed), so nothing opens the mic a second time. A worker thread resamples it to 16 kHz, turns it into the
 // features microWakeWord models are trained on (TensorFlow's audio microfrontend: 30 ms windows, 40 channels, PCAN
-// and noise reduction, a frame every WAKEWORD_STEP_MS) and runs the streaming model (TensorFlow Lite Micro) every
-// few frames. When the average of the last WAKEWORD_WINDOW scores passes the cutoff and the puk is idle (not
-// listening, not speaking), it taps the middle of the screen, and once more if that tap only woke the screen. The model is built into the library (wakeword_model.S); its manifest's numbers come from CMake.
+// and noise reduction, a frame every WAKEWORD_STEP_MS), once, and feeds them to every wake word's streaming model
+// (TensorFlow Lite Micro, each with its own arena), which runs every few frames. When the average of a model's last
+// scores (its manifest's window) passes its cutoff and the puk is idle (not listening, not speaking), it taps the
+// middle of the screen, and once more if that tap only woke the screen; then every model's window starts over, so
+// another word doesn't fire on the same utterance. The models are built into the library (wakeword_model.S); their
+// manifests' numbers come from CMake (wakeword_models.inc, one WAKEWORD_MODEL line per word).
 //
-// `adb shell setprop debug.thepuk.wakeword off` turns it off, a number between 0 and 1 replaces the cutoff
-// (e.g. 0.9), unset is the manifest's. Read every few seconds, no restart needed. Scores above 0.5 that don't reach
-// the cutoff are logged (at most once a second) to tune it: `adb logcat -s thepuk | grep wakeword`.
+// `adb shell setprop debug.thepuk.wakeword off` turns them all off, a number between 0 and 1 replaces every cutoff
+// (e.g. 0.9), `che=0.4,hey=off` sets words by their key (the first word of the wake word, lowercase) and leaves the
+// rest at the manifest's; unset is the manifests'. Read every few seconds, no restart needed. Scores above 0.5 that
+// don't reach the cutoff are logged (at most once a second per word) to tune it: `adb logcat -s thepuk | grep wakeword`.
 #include <android/log.h>
 #include <pthread.h>
+#include <strings.h>
 #include <sys/system_properties.h>
 
 #include <algorithm>
@@ -24,6 +29,7 @@
 #include <cstring>
 #include <deque>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -38,8 +44,11 @@
 #include "tensorflow/lite/micro/micro_mutable_op_resolver.h"
 #include "tensorflow/lite/micro/micro_resource_variable.h"
 
-extern "C" const uint8_t wakeword_model[];
-extern "C" const uint8_t wakeword_model_end[];
+#define WAKEWORD_MODEL(i, file, name, key, cutoff, window, arena) \
+    extern "C" const uint8_t wakeword_model_##i[];                \
+    extern "C" const uint8_t wakeword_model_##i##_end[];
+#include "wakeword_models.inc"
+#undef WAKEWORD_MODEL
 
 static const char* TAG = "wakeword";
 
@@ -108,14 +117,53 @@ std::condition_variable s_cv;
 std::deque<int16_t> s_queue;  // 24 kHz from the mic thread
 std::atomic<bool> s_started{false};
 
-// off (0) / the cutoff to use
-float cutoff_setting() {
+// A wake word, from its manifest (wakeword_models.inc).
+struct Spec {
+    const char* name;  // "Che puk"
+    const char* key;   // "che", for debug.thepuk.wakeword
+    float cutoff;
+    int window;
+    int arena;
+    const uint8_t* model;
+    const uint8_t* model_end;
+};
+
+const Spec SPECS[] = {
+#define WAKEWORD_MODEL(i, file, name, key, cutoff, window, arena) \
+    {name, key, cutoff, window, arena, wakeword_model_##i, wakeword_model_##i##_end},
+#include "wakeword_models.inc"
+#undef WAKEWORD_MODEL
+};
+static_assert(sizeof(SPECS) / sizeof(SPECS[0]) == WAKEWORD_MODELS, "wakeword_models.inc and WAKEWORD_MODELS disagree");
+
+// One value of debug.thepuk.wakeword: off (0), a cutoff, or -1 if it is neither.
+float parse_cutoff(const std::string& v) {
+    if (v == "off" || v == "0") return 0;
+    char* end = nullptr;
+    const float f = strtof(v.c_str(), &end);
+    return !v.empty() && *end == 0 && f > 0 && f < 1 ? f : -1;
+}
+
+// off (0) / the cutoff to use for a word: from debug.thepuk.wakeword, a comma-separated list of values, either for
+// every word ("0.9", "off") or for one ("che=0.4"); the word's own wins. Unset or not valid: the manifest's.
+float cutoff_setting(const Spec& w) {
     char v[PROP_VALUE_MAX] = "";
     __system_property_get("debug.thepuk.wakeword", v);
-    if (!v[0]) return WAKEWORD_CUTOFF;
-    if (!strcmp(v, "off") || !strcmp(v, "0")) return 0;
-    const float f = (float)atof(v);
-    return f > 0 && f < 1 ? f : WAKEWORD_CUTOFF;
+    const std::string s = v;
+    float every = -1, own = -1;
+    for (size_t start = 0; start <= s.size();) {
+        size_t end = s.find(',', start);
+        if (end == std::string::npos) end = s.size();
+        const std::string item = s.substr(start, end - start);
+        start = end + 1;
+        const size_t eq = item.find('=');
+        if (eq == std::string::npos) {
+            if (const float f = parse_cutoff(item); f >= 0) every = f;
+        } else if (eq == strlen(w.key) && strncasecmp(item.c_str(), w.key, eq) == 0) {
+            if (const float f = parse_cutoff(item.substr(eq + 1)); f >= 0) own = f;
+        }
+    }
+    return own >= 0 ? own : every >= 0 ? every : w.cutoff;
 }
 
 void tap() {
@@ -124,15 +172,15 @@ void tap() {
     frame_touch(FRAME_TOUCH_UP, TAP_X, TAP_Y);
 }
 
-// The wake word was heard: talk, if the puk isn't busy. A tap can be swallowed: when thepuk has dimmed or blanked its
+// A wake word was heard: talk, if the puk isn't busy. A tap can be swallowed: when thepuk has dimmed or blanked its
 // screen, or shows a notice, the first tap only wakes it (or closes the notice), and it sets the brightness when it
 // does. So if the brightness was set right after the tap, tap once more.
-void heard(float score) {
+void heard(const char* word, float score) {
     // Only from idle: during a conversation (even in the pauses, when nothing is captured or played) a tap ends it.
     // app::phase_name() is the core's own phase (app.h).
     const char* phase = app::phase_name();
     if (strcmp(phase, "idle") != 0 || audio::capturing() || audio::playing()) {
-        ESP_LOGI(TAG, "heard (%.2f), but the puk is busy (%s)", score, phase);
+        ESP_LOGI(TAG, "heard \"%s\" (%.2f), but the puk is busy (%s)", word, score, phase);
         return;
     }
     for (int attempt = 0; attempt < 2; attempt++) {
@@ -140,21 +188,35 @@ void heard(float score) {
         tap();
         std::this_thread::sleep_for(std::chrono::milliseconds(500));
         if (frame_brightness_calls() == before) {
-            ESP_LOGI(TAG, "heard (%.2f): tapped%s", score, attempt ? " again (the first tap woke the screen)" : "");
+            ESP_LOGI(TAG, "heard \"%s\" (%.2f): tapped%s", word, score,
+                     attempt ? " again (the first tap woke the screen)" : "");
             return;
         }
     }
-    ESP_LOGW(TAG, "heard (%.2f): two taps only woke the screen", score);
+    ESP_LOGW(TAG, "heard \"%s\" (%.2f): two taps only woke the screen", word, score);
 }
 
-void worker() {
-    pthread_setname_np(pthread_self(), "wakeword");
-    const tflite::Model* model = tflite::GetModel(wakeword_model);
-    if (model->version() != TFLITE_SCHEMA_VERSION) {
-        ESP_LOGE(TAG, "model schema %u, expected %d: off", (unsigned)model->version(), TFLITE_SCHEMA_VERSION);
-        return;
-    }
+// A wake word's model at work: its interpreter and arena, the frames gathered for its next inference, its window.
+struct Model {
+    const Spec* w = nullptr;
+    tflite::MicroInterpreter* interp = nullptr;
+    TfLiteTensor* in = nullptr;
+    TfLiteTensor* out = nullptr;
+    int stride = 0;  // feature frames per inference
+    float in_scale = 1;
+    int in_zero = 0;
+    int frames = 0, inferences = 0;
+    std::deque<float> scores;
+    float cutoff = 0;  // 0: off
+    bool broken = false;  // its inference failed: off for good
+    std::chrono::steady_clock::time_point near_logged;
+};
+
+const tflite::MicroOpResolver& op_resolver() {
     static tflite::MicroMutableOpResolver<24> ops;
+    static bool added = false;
+    if (added) return ops;
+    added = true;
     ops.AddCallOnce();
     ops.AddVarHandle();
     ops.AddReadVariable();
@@ -176,26 +238,54 @@ void worker() {
     ops.AddPad();
     ops.AddPack();
     ops.AddSplitV();
+    return ops;
+}
+
+// Sets up a word's interpreter; false (and logged) if its model can't run here.
+bool load(Model& m) {
+    const Spec& w = *m.w;
+    const tflite::Model* model = tflite::GetModel(w.model);
+    if (model->version() != TFLITE_SCHEMA_VERSION) {
+        ESP_LOGE(TAG, "\"%s\": model schema %u, expected %d: off", w.name, (unsigned)model->version(),
+                 TFLITE_SCHEMA_VERSION);
+        return false;
+    }
     // Room to spare over the manifest's arena: a few KB more costs nothing here.
-    const size_t arena_size = (size_t)WAKEWORD_ARENA * 2 + 16 * 1024;
+    const size_t arena_size = (size_t)w.arena * 2 + 16 * 1024;
     uint8_t* arena = (uint8_t*)aligned_alloc(16, (arena_size + 15) / 16 * 16);
     tflite::MicroAllocator* alloc = tflite::MicroAllocator::Create(arena, arena_size);
     tflite::MicroResourceVariables* vars = tflite::MicroResourceVariables::Create(alloc, 20);
-    static tflite::MicroInterpreter* interp = new tflite::MicroInterpreter(model, ops, alloc, vars);
-    if (interp->AllocateTensors() != kTfLiteOk) {
-        ESP_LOGE(TAG, "can't allocate the model's tensors: off");
-        return;
+    m.interp = new tflite::MicroInterpreter(model, op_resolver(), alloc, vars);
+    if (m.interp->AllocateTensors() != kTfLiteOk) {
+        ESP_LOGE(TAG, "\"%s\": can't allocate the model's tensors: off", w.name);
+        return false;
     }
-    TfLiteTensor* in = interp->input(0);
-    TfLiteTensor* out = interp->output(0);
-    if (in->type != kTfLiteInt8 || in->dims->size != 3 || in->dims->data[2] != CHANNELS ||
-        (out->type != kTfLiteUInt8 && out->type != kTfLiteInt8)) {
-        ESP_LOGE(TAG, "unexpected model tensors (input type %d, %d dims): off", in->type, in->dims->size);
-        return;
+    m.in = m.interp->input(0);
+    m.out = m.interp->output(0);
+    if (m.in->type != kTfLiteInt8 || m.in->dims->size != 3 || m.in->dims->data[2] != CHANNELS ||
+        (m.out->type != kTfLiteUInt8 && m.out->type != kTfLiteInt8)) {
+        ESP_LOGE(TAG, "\"%s\": unexpected model tensors (input type %d, %d dims): off", w.name, m.in->type,
+                 m.in->dims->size);
+        return false;
     }
-    const int stride = in->dims->data[1];  // feature frames per inference
-    const float in_scale = in->params.scale;
-    const int in_zero = in->params.zero_point;
+    m.stride = m.in->dims->data[1];
+    m.in_scale = m.in->params.scale;
+    m.in_zero = m.in->params.zero_point;
+    ESP_LOGI(TAG, "listening for \"%s\" (%s): %u-byte model, %d frames x %d channels every %d ms, cutoff %.2f over %d",
+             w.name, w.key, (unsigned)(w.model_end - w.model), m.stride, CHANNELS, m.stride * WAKEWORD_STEP_MS,
+             w.cutoff, w.window);
+    return true;
+}
+
+void worker() {
+    pthread_setname_np(pthread_self(), "wakeword");
+    std::vector<Model> models;
+    for (const Spec& w : SPECS) {
+        Model m;
+        m.w = &w;
+        if (load(m)) models.push_back(std::move(m));
+    }
+    if (models.empty()) return;
 
     FrontendConfig cfg;
     FrontendFillConfigWithDefaults(&cfg);
@@ -219,16 +309,12 @@ void worker() {
         ESP_LOGE(TAG, "can't set up the audio frontend: off");
         return;
     }
-    ESP_LOGI(TAG, "listening for \"%s\": %u-byte model, %d frames x %d channels every %d ms, cutoff %.2f over %d",
-             WAKEWORD_NAME, (unsigned)(wakeword_model_end - wakeword_model), stride, CHANNELS, stride * WAKEWORD_STEP_MS,
-             WAKEWORD_CUTOFF, WAKEWORD_WINDOW);
 
     Resampler rs;
     std::vector<int16_t> chunk, pcm16;
-    std::deque<float> scores;
-    int frames = 0, inferences = 0;
-    float cutoff = cutoff_setting();
-    auto checked = std::chrono::steady_clock::now(), quiet_until = checked, near_logged = checked;
+    float features[CHANNELS];
+    for (Model& m : models) m.cutoff = cutoff_setting(*m.w);
+    auto checked = std::chrono::steady_clock::now(), quiet_until = checked;
     while (true) {
         {
             std::unique_lock<std::mutex> lk(s_mu);
@@ -238,12 +324,18 @@ void worker() {
         }
         const auto now = std::chrono::steady_clock::now();
         if (now - checked > std::chrono::seconds(3)) {
-            const float c = cutoff_setting();
-            if (c != cutoff) ESP_LOGI(TAG, c > 0 ? "cutoff %.2f" : "off", c);
-            cutoff = c;
+            for (Model& m : models) {
+                if (m.broken) continue;
+                const float c = cutoff_setting(*m.w);
+                if (c == m.cutoff) continue;
+                if (c > 0) ESP_LOGI(TAG, "\"%s\": cutoff %.2f", m.w->name, c);
+                else ESP_LOGI(TAG, "\"%s\": off", m.w->name);
+                if (m.cutoff <= 0) m.inferences = 0;  // back on: its state is stale, warm up again
+                m.cutoff = c;
+            }
             checked = now;
         }
-        if (cutoff <= 0) continue;
+        if (std::none_of(models.begin(), models.end(), [](const Model& m) { return m.cutoff > 0; })) continue;
         pcm16.clear();
         rs.push(chunk.data(), (int)chunk.size(), pcm16);
         const int16_t* p = pcm16.data();
@@ -254,35 +346,42 @@ void worker() {
             p += read;
             left -= read;
             if (f.size != CHANNELS) continue;
-            int8_t* dst = in->data.int8 + frames * CHANNELS;
-            for (int c = 0; c < CHANNELS; c++) {
-                const int q = (int)std::lround(f.values[c] * FEATURE_SCALE / in_scale) + in_zero;
-                dst[c] = (int8_t)std::clamp(q, -128, 127);
-            }
-            if (++frames < stride) continue;
-            frames = 0;
-            if (interp->Invoke() != kTfLiteOk) {
-                ESP_LOGE(TAG, "inference failed: off");
-                return;
-            }
-            const int q = out->type == kTfLiteUInt8 ? out->data.uint8[0] : out->data.int8[0];
-            const float score = (q - out->params.zero_point) * out->params.scale;  // che_puk: uint8, scale 1/256
-            if (++inferences < WARMUP) continue;
-            scores.push_back(score);
-            if ((int)scores.size() > WAKEWORD_WINDOW) scores.pop_front();
-            if ((int)scores.size() < WAKEWORD_WINDOW) continue;
-            float avg = 0;
-            for (float s : scores) avg += s;
-            avg /= scores.size();
-            const auto t = std::chrono::steady_clock::now();
-            if (t < quiet_until) continue;
-            if (avg >= cutoff) {
-                scores.clear();
-                quiet_until = t + COOLDOWN;
-                heard(avg);
-            } else if (avg > 0.5f && t - near_logged > std::chrono::seconds(1)) {
-                ESP_LOGI(TAG, "almost (%.2f, cutoff %.2f)", avg, cutoff);
-                near_logged = t;
+            for (int c = 0; c < CHANNELS; c++) features[c] = f.values[c] * FEATURE_SCALE;
+            for (Model& m : models) {
+                if (m.cutoff <= 0) continue;
+                int8_t* dst = m.in->data.int8 + m.frames * CHANNELS;
+                for (int c = 0; c < CHANNELS; c++) {
+                    const int q = (int)std::lround(features[c] / m.in_scale) + m.in_zero;
+                    dst[c] = (int8_t)std::clamp(q, -128, 127);
+                }
+                if (++m.frames < m.stride) continue;
+                m.frames = 0;
+                if (m.interp->Invoke() != kTfLiteOk) {
+                    ESP_LOGE(TAG, "\"%s\": inference failed: off", m.w->name);
+                    m.cutoff = 0;
+                    m.broken = true;
+                    continue;
+                }
+                const TfLiteTensor* out = m.out;
+                const int q = out->type == kTfLiteUInt8 ? out->data.uint8[0] : out->data.int8[0];
+                const float score = (q - out->params.zero_point) * out->params.scale;  // che_puk: uint8, scale 1/256
+                if (++m.inferences < WARMUP) continue;
+                m.scores.push_back(score);
+                if ((int)m.scores.size() > m.w->window) m.scores.pop_front();
+                if ((int)m.scores.size() < m.w->window) continue;
+                float avg = 0;
+                for (float s : m.scores) avg += s;
+                avg /= m.scores.size();
+                const auto t = std::chrono::steady_clock::now();
+                if (t < quiet_until) continue;
+                if (avg >= m.cutoff) {
+                    for (Model& o : models) o.scores.clear();  // the other words start over too
+                    quiet_until = t + COOLDOWN;
+                    heard(m.w->name, avg);
+                } else if (avg > 0.5f && t - m.near_logged > std::chrono::seconds(1)) {
+                    ESP_LOGI(TAG, "almost \"%s\" (%.2f, cutoff %.2f)", m.w->name, avg, m.cutoff);
+                    m.near_logged = t;
+                }
             }
         }
     }

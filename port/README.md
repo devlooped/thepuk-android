@@ -90,23 +90,29 @@ The settings page knows it is hosted from `/api/state` (`net.hosted`, and `net.d
 
 ## Wake word
 
-Saying «Che puk» starts a conversation, as a tap would. It is all on the Android side, in this folder; thepuk's own
-code doesn't change:
+Saying «Hey puk» (English) or «Che puk» (Spanish) starts a conversation, as a tap would. It is all on the Android
+side, in this folder; thepuk's own code doesn't change:
 
 - `wakeword.cpp` gets every chunk of the mic stream that thepuk already reads (`audio_aaudio.cpp` hands them over),
-  so nothing opens the mic twice. On its own thread (`wakeword`, about 5% of one core) it resamples to 16 kHz, makes
-  the features microWakeWord models are trained on (TensorFlow's audio microfrontend: 30 ms windows, 40 channels)
-  and runs the model with TensorFlow Lite Micro.
-- When the average of the last few scores passes the model's cutoff and the puk is idle (`app::sim_phase()` is "idle", and
-  `audio::capturing()` and `audio::playing()` are false: a tap during a conversation would end it), it taps the middle of the screen through `frame_touch`. If thepuk sets the
-  brightness right after (`frame_brightness_calls()`), that tap only woke its dimmed screen or closed a notice, so it
-  taps once more.
-- The model is built into the library (`wakeword_model.S`). `wakeword/che_puk.json` is its manifest (cutoff, sliding
-  window, feature step, arena); CMake reads it. Another microWakeWord model: `build.ps1 -WakeWord <manifest.json>`.
-  No manifest: `wakeword_off.cpp`, no wake word.
-- `adb shell setprop debug.thepuk.wakeword off` turns it off; a number between 0 and 1 replaces the cutoff (e.g.
-  `0.9`). Read every 3 s, no restart. Near misses (scores above 0.5) are logged to tune it:
-  `adb logcat -s thepuk | grep wakeword`.
+  so nothing opens the mic twice. On its own thread (`wakeword`) it resamples to 16 kHz and makes the features
+  microWakeWord models are trained on (TensorFlow's audio microfrontend: 30 ms windows, 40 channels), once, and feeds
+  them to every word's model, each with its own TensorFlow Lite Micro interpreter, cutoff and sliding window. One word
+  took about 5% of one core of a 32-bit ARM photo frame, mostly the resampling and features; each more word adds only
+  its model (two: an estimated 6 to 7%).
+- When the average of a word's last few scores passes its cutoff and the puk is idle (`app::phase_name()` is "idle",
+  and `audio::capturing()` and `audio::playing()` are false: a tap during a conversation would end it), it taps the
+  middle of the screen through `frame_touch`. If thepuk sets the brightness right after (`frame_brightness_calls()`),
+  that tap only woke its dimmed screen or closed a notice, so it taps once more. Every word's window then starts over,
+  so the other word can't fire on the same utterance.
+- The models are built into the library (`wakeword_model.S`). Each has a manifest in `wakeword/` (`che_puk.json`,
+  `hey_puk.json`: name, cutoff, sliding window, feature step, arena); CMake reads them into `wakeword_models.inc` in
+  the build folder, so nothing about a model is in the C++. The words must share the feature step. Other words:
+  `build.ps1 -WakeWord "a.json;b.json"` (one manifest works too). A manifest that isn't there stops the build.
+  `-WakeWord off`: `wakeword_off.cpp`, no wake word.
+- `adb shell setprop debug.thepuk.wakeword off` turns them all off; a number between 0 and 1 replaces every cutoff
+  (e.g. `0.9`); `che=0.4,hey=off` sets one word (by the first word of its name, lowercase) and leaves the others at
+  their manifest's. Read every 3 s, no restart. The log says which word was heard and its score (`heard "Hey puk"
+  (0.98): tapped`), and near misses (scores above 0.5) to tune it: `adb logcat -s thepuk | grep wakeword`.
 - TensorFlow Lite Micro is in `../third_party/tflm`: the tree its `create_tflm_tree.py` exports (tflite-micro 8efacb0,
   2026-11-24, with flatbuffers and kissfft; `signal/` only for its headers), plus `microfrontend/lib` from
   tensorflow cbdced2 (2026-11-26), which tflite-micro no longer carries. All Apache 2.0 (kissfft BSD).

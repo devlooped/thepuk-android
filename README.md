@@ -25,6 +25,8 @@ launcher. Tap to talk, swipe for another bot, press and hold for its settings; o
 button to talk, left and right for another bot, and hold the centre button for the settings. It asks for the
 microphone the first time.
 
+You can also start talking by saying **"Hey puk"** (English) or **"Che puk"** (Spanish).
+
 ## Building
 
 Needs the Android SDK with an NDK and its CMake package (Android Studio installs them), JDK 17 or later, git and
@@ -86,7 +88,7 @@ port/            the native port: Android's board, audio (AAudio), network and J
                  (port/host) the core's code runs on outside the ESP32; builds libthepuk.so
 library/         the Android library (AAR): ThePuk (the JNI bridge), ThePukHost, and the Compose widget
 app/             the sample app
-third_party/tflm TensorFlow Lite Micro, for the wake word ("Che puk")
+third_party/tflm TensorFlow Lite Micro, for the wake words ("Hey puk", "Che puk")
 ```
 
 The core's code is used unchanged: a fix to the Grok Bot protocol in the core reaches Android with the next build
