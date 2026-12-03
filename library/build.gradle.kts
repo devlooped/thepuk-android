@@ -9,9 +9,13 @@ plugins {
 //                   cmake/thepuk_core.cmake); default: the core submodule
 //   thepuk.abis     the ABIs, comma-separated; default: armeabi-v7a,arm64-v8a
 //   thepuk.noun     what the settings page calls the device; default: device
+//   thepuk.wakeword the wake words, manifests (JSON) separated by ; ("off": none); default: Che puk and Hey puk
+//   thepuk.cmake    the cmake executable to build with; default: the newest one build.ps1 finds
 //   thepuk.native   "skip": don't run build.ps1, pack whatever port/build/out has (CI builds it in its own step)
+// Paths in these properties are relative to the root project: the one that includes this module, which may be
+// another app's (include(":thepuk"); project(":thepuk").projectDir = file("thepuk-android/library")).
 fun setting(name: String): String? = providers.gradleProperty(name).orNull?.trim()?.takeIf { it.isNotEmpty() }
-val port = rootProject.file("port")
+val port = project.file("../port")
 val abis = (setting("thepuk.abis") ?: "armeabi-v7a,arm64-v8a").split(',').map { it.trim() }.filter { it.isNotEmpty() }
 
 android {
@@ -45,6 +49,12 @@ if (setting("thepuk.native") != "skip") {
             addAll(listOf("pwsh", "-NoProfile", "-File", port.resolve("build.ps1").path, "-Abi", abis.joinToString(",")))
             setting("thepuk.core")?.let { addAll(listOf("-Core", rootProject.file(it).path)) }
             setting("thepuk.noun")?.let { addAll(listOf("-DeviceNoun", it)) }
+            setting("thepuk.wakeword")?.let { list ->
+                val manifests = list.split(';').map { it.trim() }.filter { it.isNotEmpty() }
+                val resolved = manifests.joinToString(";") { if (it == "off") it else rootProject.file(it).path }
+                addAll(listOf("-WakeWord", resolved))
+            }
+            setting("thepuk.cmake")?.let { addAll(listOf("-CMake", rootProject.file(it).path)) }
         })
     }
     tasks.named("preBuild") { dependsOn(buildThepuk) }

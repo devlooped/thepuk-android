@@ -7,10 +7,13 @@
 #   pwsh port\build.ps1 -Core D:\src\thepuk              # from a working copy of the core
 #   pwsh port\build.ps1 -DeviceNoun frame                # what the settings page calls the device
 #   pwsh port\build.ps1 -WakeWord "a.json;b.json"        # other wake words ("off": none)
+#   pwsh port\build.ps1 -CMake C:\tools\cmake\bin\cmake.exe  # this CMake, not the newest one found
 #   pwsh port\build.ps1 -Clean                           # rebuild everything, dependencies too
 #
 # Needs the Android SDK with an NDK (Android Studio installs both; ANDROID_HOME, or local.properties' sdk.dir), git,
-# and CMake 3.22+ with Ninja (the SDK's CMake package has both). The first run fetches and builds BoringSSL and curl
+# and CMake 3.22+ with Ninja (the SDK's CMake package has both; a -Core whose cmake/thepuk_core.cmake downloads with
+# DOWNLOAD_EXTRACT_TIMESTAMP needs 3.24+). Of the SDK's CMakes, ESP-IDF's (IDF_TOOLS_PATH, the core's
+# .tools/espressif, ~/.espressif) and the PATH's, the newest is used, unless -CMake names one. The first run fetches and builds BoringSSL and curl
 # into build\deps\<abi>\ (a few minutes); later runs only rebuild thepuk.
 param(
     [Alias("Grokpuk")]
@@ -23,6 +26,7 @@ param(
     # The wake words: microWakeWord manifests (JSON), each next to its .tflite, separated by ; (or a PowerShell array).
     # Any of them starts a conversation. "off" or empty: no wake word. A manifest that isn't there is an error.
     [string[]]$WakeWord = @((Join-Path $PSScriptRoot "wakeword\che_puk.json"), (Join-Path $PSScriptRoot "wakeword\hey_puk.json")),
+    [string]$CMake = "",  # a cmake executable; default: the newest one found (see above)
     [switch]$Clean
 )
 $ErrorActionPreference = "Stop"
@@ -71,11 +75,31 @@ function Find-Tool([string]$name, [string[]]$dirs) {
 $ndk = Get-ChildItem (Join-Path $Sdk "ndk") -Directory -ErrorAction SilentlyContinue | Sort-Object { [version]$_.Name } | Select-Object -Last 1
 if (-not $ndk) { throw "No NDK in $Sdk/ndk (Android Studio: SDK Manager > SDK Tools > NDK)" }
 $toolchain = Join-Path $ndk.FullName "build/cmake/android.toolchain.cmake"
-$tools = @(Get-ChildItem (Join-Path $Sdk "cmake") -Directory -ErrorAction SilentlyContinue |
-    Sort-Object { [version]$_.Name } -Descending | ForEach-Object { Join-Path $_.FullName "bin" })
-$cmake = Find-Tool "cmake" $tools
-$ninja = Find-Tool "ninja" $tools
-Write-Host "NDK $($ndk.Name), $cmake, thepuk from $Core"
+# CMake and Ninja: the SDK's CMake packages, ESP-IDF's tools and the PATH; of the CMakes, the newest.
+$idfTools = @($env:IDF_TOOLS_PATH, (Join-Path $Core ".tools/espressif"), (Join-Path $HOME ".espressif")) |
+    Where-Object { $_ -and (Test-Path (Join-Path $_ "tools")) } | ForEach-Object { Join-Path $_ "tools" }
+$sdkBins = @(Get-ChildItem (Join-Path $Sdk "cmake") -Directory -ErrorAction SilentlyContinue | ForEach-Object { Join-Path $_.FullName "bin" })
+$idfCmake = @($idfTools | ForEach-Object { Get-ChildItem (Join-Path $_ "cmake") -Directory -ErrorAction SilentlyContinue } |
+    ForEach-Object { Join-Path $_.FullName "bin" })
+$idfNinja = @($idfTools | ForEach-Object { Get-ChildItem (Join-Path $_ "ninja") -Directory -ErrorAction SilentlyContinue } |
+    ForEach-Object FullName)
+function Get-CMakeVersion([string]$path) {
+    $line = & $path --version 2>$null | Select-Object -First 1
+    if ($line -match '(\d+\.\d+\.\d+)') { [version]$Matches[1] } else { [version]"0.0.0" }
+}
+if ($CMake) {
+    if (-not (Test-Path -LiteralPath $CMake -PathType Leaf)) { throw "-CMake $CMake doesn't exist" }
+    $cmake = (Resolve-Path -LiteralPath $CMake).Path
+} else {
+    $found = @(@($sdkBins + $idfCmake) | ForEach-Object { Join-Path $_ "cmake$exe" } | Where-Object { Test-Path $_ })
+    $onPath = Get-Command cmake -ErrorAction SilentlyContinue
+    if ($onPath) { $found += $onPath.Source }
+    if (-not $found) { throw "cmake not found (install the Android SDK's CMake package, or CMake and Ninja)" }
+    $cmake = $found | Sort-Object { Get-CMakeVersion $_ } -Descending | Select-Object -First 1
+}
+$cmakeVersion = Get-CMakeVersion $cmake
+$ninja = Find-Tool "ninja" (@(Split-Path $cmake) + $sdkBins + $idfNinja)
+Write-Host "NDK $($ndk.Name), CMake $cmakeVersion ($cmake), thepuk from $Core"
 
 if ($Clean -and (Test-Path $Out)) { Remove-Item -Recurse -Force $Out }
 New-Item -ItemType Directory -Force $Src | Out-Null
@@ -115,6 +139,8 @@ foreach ($a in $Abi) {
         "-DCMAKE_TOOLCHAIN_FILE=$toolchain", "-DANDROID_ABI=$a", "-DANDROID_PLATFORM=android-$Api",
         "-DANDROID_STL=c++_static", "-DCMAKE_BUILD_TYPE=$BuildType", "-DCMAKE_POSITION_INDEPENDENT_CODE=ON"
     )
+    # CMake 4 refuses projects that ask for a CMake older than 3.5 (some fetched dependencies still do).
+    if ($cmakeVersion -ge [version]"4.0") { $common += "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" }
 
     # The NDK's toolchain file confines CMake's searches to the Android sysroot, so dependencies are passed by path.
     $ssl = @("-DOPENSSL_INCLUDE_DIR=$Deps/include", "-DOPENSSL_CRYPTO_LIBRARY=$Deps/lib/libcrypto.a",
