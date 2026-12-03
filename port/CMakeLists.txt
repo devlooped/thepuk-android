@@ -29,6 +29,10 @@ target_compile_definitions(thepuk_core PUBLIC THEPUK_HOSTED "THEPUK_DEVICE_NOUN=
 
 # --- TLS and HTTP (build.ps1 builds them) -----------------------------------------------------------------------
 set(OPENSSL_USE_STATIC_LIBS ON)
+# FindOpenSSL asks pkg-config for a static OpenSSL's extra libraries, and on a Linux build machine that answers for
+# the machine's own OpenSSL (Ubuntu's wants zstd and jitterentropy), not for the BoringSSL built for Android.
+set(ENV{PKG_CONFIG_PATH} "")
+set(ENV{PKG_CONFIG_LIBDIR} "${CMAKE_CURRENT_BINARY_DIR}/no-pkgconfig")
 find_package(OpenSSL REQUIRED)
 find_package(CURL REQUIRED CONFIG)
 # curl's package adds -lstdc++ (BoringSSL is C++), which on the NDK means libc++_shared.so: the static C++ runtime
