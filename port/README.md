@@ -86,7 +86,9 @@ Both halves carry `BRIDGE_VERSION`. `ThePuk.start()` checks them and refuses to 
 | `ThePuk.onOpenSettings` | Callback: show the settings page full screen |
 | `ThePuk.onRestart` | Callback: the settings page's Restart |
 
-The settings page knows it is hosted from `/api/state` (`net.hosted`, and `net.device`).
+The settings page knows it is hosted from `/api/state` (`net.hosted`, and `net.device`): it hides the Network tab,
+volume, brightness, sleep and the locks, calls the device by `net.device`, and shows sign-in links as QR codes to scan
+with a phone.
 
 ## Wake word
 
@@ -127,5 +129,3 @@ thepuk's own code doesn't change:
 
 - **A selftest:** the end-to-end selftest against the Android build, before a release.
 - **Settings from another device:** the page listens on 127.0.0.1 only for now.
-- **A settings page that knows it is hosted:** the core's page doesn't read `net.hosted` yet, so on Android it still
-  shows the Network tab, volume and brightness, which do nothing here, and says "puck" for the device.

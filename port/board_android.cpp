@@ -138,6 +138,7 @@ void set_mic_gain(int db) { sim_audio_set_mic_gain(db); }
 int battery_mv() { return 0; }
 int battery_percent() { return -1; }
 bool charging() { return false; }
+bool on_cable() { return false; }      // no battery of thepuk's own: the device's power is Android's
 bool boot_button_down() { return false; }
 
 // The rest of the puk's board, as the simulator has it (its sleep code runs only where ext::has_sleep(), which a
