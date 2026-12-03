@@ -1,0 +1,112 @@
+# Keeps core/ (the submodule, devlooped/thepuk) at the core's latest main, so a fix to the puk reaches Android without
+# anyone moving the pin by hand: once a day (and on demand, or when the core says it changed) it takes the core's
+# latest commit, builds libthepuk.so, the AAR and the sample app with it, and only if all of that builds commits the
+# new pin to main. A core that doesn't build here fails this run and leaves the pin where it was.
+#
+# The same CORE_TOKEN as build.yml while the core is a private repository (it only has to read devlooped/thepuk); the
+# commit is pushed with this repository's own token. To run it when the core changes rather than daily, the core can
+# send this repository a repository_dispatch event of type core-updated.
+name: core
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+  repository_dispatch:
+    types: [core-updated]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: core
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          submodules: true  # the core only: its own ESP-IDF submodule is never fetched (update = none)
+          token: ${{ secrets.CORE_TOKEN || github.token }}
+
+      - name: The core's latest
+        id: core
+        run: |
+          before=$(git -C core rev-parse HEAD)
+          git -C core fetch -q origin main
+          after=$(git -C core rev-parse FETCH_HEAD)
+          echo "before=$before" >> "$GITHUB_OUTPUT"
+          echo "after=$after" >> "$GITHUB_OUTPUT"
+          if [ "$before" = "$after" ]; then
+            echo "The core is already at its latest (${after:0:7})." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! git -C core merge-base --is-ancestor "$before" "$after"; then
+            echo "::error::The core's main (${after:0:7}) doesn't contain the pinned commit (${before:0:7}): move the pin by hand."
+            exit 1
+          fi
+          git -C core checkout -q --detach "$after"
+          {
+            echo "The core: ${before:0:7} to ${after:0:7}"
+            git -C core log --reverse --format='- %s' "$before..$after"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v4
+        if: steps.core.outputs.changed == 'true'
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: actions/cache@v4
+        if: steps.core.outputs.changed == 'true'
+        with:
+          path: |
+            port/build/src
+            port/build/deps
+          key: deps-${{ runner.os }}-${{ hashFiles('port/build.ps1') }}
+
+      - name: libthepuk.so
+        if: steps.core.outputs.changed == 'true'
+        shell: pwsh
+        run: ./port/build.ps1 -Abi armeabi-v7a,arm64-v8a,x86_64
+
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.core.outputs.changed == 'true'
+
+      - name: AAR and APK
+        if: steps.core.outputs.changed == 'true'
+        run: ./gradlew --no-daemon :library:assembleRelease :app:assembleDebug -Pthepuk.native=skip -Pthepuk.abis=armeabi-v7a,arm64-v8a,x86_64
+
+      - name: The new pin, on main
+        if: steps.core.outputs.changed == 'true'
+        env:
+          BEFORE: ${{ steps.core.outputs.before }}
+          AFTER: ${{ steps.core.outputs.after }}
+          PUSH_TOKEN: ${{ github.token }}
+        run: |
+          count=$(git -C core rev-list --count "$BEFORE..$AFTER")
+          if [ "$count" = 1 ]; then
+            subject="The puk's latest: $(git -C core log -1 --format=%s "$AFTER")"
+          else
+            subject="The puk's latest: $count changes from the core"
+          fi
+          {
+            echo "$subject"
+            echo
+            git -C core log --reverse --format='- %s' "$BEFORE..$AFTER"
+            echo
+            echo "devlooped/thepuk ${BEFORE:0:7} to ${AFTER:0:7}, built for armeabi-v7a, arm64-v8a and x86_64."
+          } > "$RUNNER_TEMP/message"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add core
+          git commit -q -F "$RUNNER_TEMP/message"
+          # With this repository's own token, not the checkout's (CORE_TOKEN may only read the core).
+          git -c "http.https://github.com/.extraheader=" push -q \
+            "https://x-access-token:$PUSH_TOKEN@github.com/$GITHUB_REPOSITORY.git" HEAD:main
+          echo "main now pins the core at ${AFTER:0:7}." >> "$GITHUB_STEP_SUMMARY"

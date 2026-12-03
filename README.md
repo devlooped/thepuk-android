@@ -123,7 +123,7 @@ third_party/tflm TensorFlow Lite Micro, for the wake words
 doc/             media
 ```
 
-To take a newer core: `git -C core pull origin main`, build, then commit the new pin.
+The pin follows the core by itself: once a day the `core` workflow takes the core's latest commit, builds with it, and commits the new pin to `main` only if everything builds. By hand: `git -C core pull origin main`, build, then commit the new pin.
 
 <!-- include https://github.com/devlooped/.github/raw/main/osmf.md -->
 ## Open Source Maintenance Fee
