@@ -1,0 +1,61 @@
+# «Che puk», the puk's Spanish word (it used cutoff 0.5; the ROC's lowest at 0 false accepts per
+# hour is 0.49). Mostly Spanish voices. Trains with Hey puk's positives and adversarial as negatives, so it doesn't
+# fire on "Hey puk": make those first (hey_puk.yaml).
+wake_word: Che puk
+model: che_puk
+trained_languages: [es]
+
+variations:
+  length_scales: [0.75, 0.85, 0.95, 1.05, 1.2, 1.35]
+  noise_scales: [0.5, 0.667, 0.8, 0.9, 1.0]
+  noise_scale_ws: [0.6, 0.8, 1.0]
+
+sets:
+  positives:
+    truth: true
+    features: {repeat: 2, slide_frames: 10, test_slide_frames: 1}
+    clips:
+      - lang: es
+        samples: 8000
+        phrases: ["che puk", "che, puk", "chepuk", "che puk", "ché puk", "che puc", "che, puk", "che puuk"]
+      - lang: en
+        samples: 3000
+        phrases: ["cheh puck", "chay pook", "che puck", "cheh pook", "chay puck", "cheh, puck"]
+  adversarial:
+    clips:
+      - lang: es
+        samples: 3600
+        phrases: ["che", "puk", "chepa", "chupa", "chico", "chaqueta", "che bueno", "hey puk", "qué pasa", "te busco",
+                  "chupete", "buque", "pues", "es que", "che, mirá", "chau", "chef", "chepa", "cheque", "pupa",
+                  "chupa chups", "che boludo", "que puedo", "ese puk", "le busco", "el pulpo", "chocolate", "chuleta",
+                  "che, vení", "techo", "leche", "noche", "coche", "ocho", "mucho", "pucha", "che, pues", "ya voy",
+                  "a comer", "pon la mesa", "oye", "hola", "vale", "papá"]
+      - lang: en
+        samples: 1000
+        phrases: ["check book", "shape up", "cheap", "check", "chip", "pick up", "chubby", "cheer up", "chef", "chess",
+                  "hey puck", "puck", "cheap book", "shake up", "jay"]
+
+train:
+  features:
+    - {set: positives, weight: 2.0}
+    - {set: adversarial, weight: 3.0}
+    - {set: hey_puk/positives, truth: false, weight: 1.0}   # the other word, as negatives
+    - {set: hey_puk/adversarial, truth: false, weight: 1.0}
+    - {negatives: speech, weight: 10.0}
+    - {negatives: dinner_party, weight: 10.0}
+    - {negatives: no_speech_sub, weight: 5.0}
+    - {negatives: dinner_party_eval, weight: 0.0}
+  training_steps: [15000, 5000]
+  positive_class_weight: [1, 1]
+  negative_class_weight: [20, 20]
+  learning_rates: [0.001, 0.0001]
+  batch_size: 128
+  time_mask_max_size: [0, 0]
+  time_mask_count: [0, 0]
+  freq_mask_max_size: [0, 0]
+  freq_mask_count: [0, 0]
+  eval_step_interval: 500
+  clip_duration_ms: 1500
+  target_minimization: 0.9
+  minimization_metric: null
+  maximization_metric: average_viable_recall

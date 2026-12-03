@@ -51,8 +51,8 @@ set_target_properties(${_curl} PROPERTIES INTERFACE_LINK_LIBRARIES "${_curl_libs
 # that isn't there stops the build. Every manifest's numbers (name, cutoff, window, arena) go into wakeword_models.inc
 # in the build folder, which wakeword.cpp and wakeword_model.S include; the models share the features, so their
 # feature_step_size must be the same.
-set(WAKEWORD_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/wakeword/che_puk.json;${CMAKE_CURRENT_SOURCE_DIR}/wakeword/hey_puk.json"
-    CACHE STRING "The wake words' manifests (a list separated by ;), or off")
+# This repository has no trained model (wakeword/train has the recipe), so the default is off.
+set(WAKEWORD_MANIFEST "off" CACHE STRING "The wake words' manifests (a list separated by ;), or off")
 set(TFLM_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/tflm" CACHE PATH "TensorFlow Lite Micro sources")
 set(WAKEWORD_SOURCES wakeword_off.cpp)
 set(_ww_list "${WAKEWORD_MANIFEST}")

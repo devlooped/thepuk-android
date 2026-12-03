@@ -24,7 +24,7 @@ Part of **[open puk](https://puk.bot/open/)**, the puk's open-source side: the [
 - **Your bots, synced.** Sign in to your Grok Bot account (QR code on *the puk*) and your bots appear with their names, avatars, custom photos, and voices.
 - **Real voice calls.** Tap and talk: speech-to-speech on xAI's realtime API, in the bot's voice and with its instructions. Tap to stop it.
 - **Real work.** Ask for something that needs tools (web, mail, another bot) and it is handed to the bot's own chat, with its memory and tools. *The puk* speaks the result when it lands.
-- **Wake words.** Say **"Hey puk"** (English) or **"Che puk"** (Spanish) to start talking without touching the screen.
+- **Wake words.** Say a wake word, such as **"Che puk"** or **"Hey puk"**, to start talking without touching the screen. Bring your own model: the repository has the [recipe to train one](port/wakeword/train/README.md), not trained models.
 - **Jarvis mode.** Optional HUD ring instead of avatars, where every tap talks to one chief bot ([details](https://github.com/devlooped/thepuk/blob/main/doc/usage.md#jarvis-mode)).
 - **Touch or a TV remote.** On a TV, the remote's centre button taps, and left and right change bot.
 - **A widget for your own app.** `ThePukWidget` is a Jetpack Compose widget you can put in a dashboard, a launcher or a kiosk app.
@@ -69,6 +69,7 @@ Build options, as `-P<name>=<value>`:
 | `thepuk.abis` | ABIs to build, comma-separated (add `x86_64` for the emulator) |
 | `thepuk.core` | Build from another checkout of the core, or of a project that embeds it with its own `cmake/thepuk_core.cmake` |
 | `thepuk.noun` | What the settings page calls the device ("device" by default) |
+| `thepuk.wakeword` | Wake word models: their manifests, separated by `;` ([train one](port/wakeword/train/README.md)); none by default |
 | `thepuk.native=skip` | Don't build `libthepuk.so`; pack what `port/build/out` already has |
 
 The native library on its own: `pwsh port/build.ps1`. The library as an AAR: `./gradlew :library:assembleRelease`.
@@ -100,6 +101,7 @@ setContent {
 | | |
 |---|---|
 | [The port](port/README.md) | How the core runs on Android: screen, audio, network, wake words, what differs from *the puk* |
+| [Train your own wake word](port/wakeword/train/README.md) | The recipe for "Che puk", "Hey puk" or a word of your own (synthetic voices only) |
 | [Using *the puk*](https://github.com/devlooped/thepuk/blob/main/doc/usage.md) | Gestures, normal & Jarvis modes, settings (the core's guide) |
 | [Architecture](https://github.com/devlooped/thepuk/blob/main/doc/architecture.md) | Core modules, provider interface, audio & UI pipeline (the core's) |
 | [Security](SECURITY.md) | Where secrets live on Android, threat model, reporting vulnerabilities |

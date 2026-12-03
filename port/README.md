@@ -90,8 +90,10 @@ The settings page knows it is hosted from `/api/state` (`net.hosted`, and `net.d
 
 ## Wake word
 
-Saying «Hey puk» (English) or «Che puk» (Spanish) starts a conversation, as a tap would. It is all on the Android
-side, in this folder; thepuk's own code doesn't change:
+Saying a wake word («Che puk», «Hey puk», or one of your own) starts a conversation, as a tap would. This repository
+has no trained model: train one with the recipe in [`wakeword/train`](wakeword/train/README.md) and build with it
+(`-WakeWord`, below); without one, there is no wake word. It is all on the Android side, in this folder; thepuk's own
+code doesn't change:
 
 - `wakeword.cpp` gets every chunk of the mic stream that thepuk already reads (`audio_aaudio.cpp` hands them over),
   so nothing opens the mic twice. On its own thread (`wakeword`) it resamples to 16 kHz and makes the features
@@ -104,15 +106,17 @@ side, in this folder; thepuk's own code doesn't change:
   middle of the screen through `frame_touch`. If thepuk sets the brightness right after (`frame_brightness_calls()`),
   that tap only woke its dimmed screen or closed a notice, so it taps once more. Every word's window then starts over,
   so the other word can't fire on the same utterance.
-- The models are built into the library (`wakeword_model.S`). Each has a manifest in `wakeword/` (`che_puk.json`,
-  `hey_puk.json`: name, cutoff, sliding window, feature step, arena); CMake reads them into `wakeword_models.inc` in
-  the build folder, so nothing about a model is in the C++. The words must share the feature step. Other words:
-  `build.ps1 -WakeWord "a.json;b.json"` (one manifest works too). A manifest that isn't there stops the build.
-  `-WakeWord off`: `wakeword_off.cpp`, no wake word.
+- The models are built into the library (`wakeword_model.S`). Each has a manifest next to its `.tflite` (name,
+  cutoff, sliding window, feature step, arena: what the recipe's `export.py` writes); CMake reads them into
+  `wakeword_models.inc` in the build folder, so nothing about a model is in the C++. The words must share the feature
+  step. `build.ps1 -WakeWord "a.json;b.json"` (one manifest works too; Gradle: `thepuk.wakeword`). A manifest that
+  isn't there stops the build. Without one (the default, `-WakeWord off`): `wakeword_off.cpp`, no wake word.
 - `adb shell setprop debug.thepuk.wakeword off` turns them all off; a number between 0 and 1 replaces every cutoff
   (e.g. `0.9`); `che=0.4,hey=off` sets one word (by the first word of its name, lowercase) and leaves the others at
   their manifest's. Read every 3 s, no restart. The log says which word was heard and its score (`heard "Hey puk"
   (0.98): tapped`), and near misses (scores above 0.5) to tune it: `adb logcat -s thepuk | grep wakeword`.
+- The recipe trains with microWakeWord on synthetic Piper speech only: «Che puk», «Hey puk», or a word of your own.
+  Mind the licenses of the data it downloads ([Data and licenses](wakeword/train/README.md#data-and-licenses)).
 - TensorFlow Lite Micro is in `../third_party/tflm`: the tree its `create_tflm_tree.py` exports (tflite-micro 8efacb0,
   2026-11-24, with flatbuffers and kissfft; `signal/` only for its headers), plus `microfrontend/lib` from
   tensorflow cbdced2 (2026-11-26), which tflite-micro no longer carries. All Apache 2.0 (kissfft BSD).
