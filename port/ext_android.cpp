@@ -1,7 +1,7 @@
 // The core's extension hooks (core/main/ext.h) for thepuk hosted in an Android app, in a build from the core alone
 // (a build against puk.bot uses its own). As the core's ext_default.cpp, except that the app owns what a puk has of
-// its own: no sleep, no volume or brightness of its own (has_device_controls), press and hold opens the settings
-// page (net::enter_setup, which asks the app to show it), and the page is told it is hosted and what the device is.
+// its own: no sleep, no volume or brightness of its own (has_device_controls), press and hold and the setup QR open the
+// settings page (net::enter_setup, which asks the app to show it), and the page is told it is hosted and what the device is.
 #include "ext.h"
 
 #include <cstdio>
@@ -70,9 +70,12 @@ bool is_extra_account_id(const std::string&) { return false; }
 bool handle_extra_account_state(const char*, std::string*) { return false; }
 bool handle_extra_account_action(const char*, const std::string&, const std::string&, std::string*) { return false; }
 
-// No setup QR of its own: the app has the page on the same screen.
+// The setup page's QR (an assistant to set up, Setup): the app has the page on the same screen, so it opens there
+// instead. The QR's http://<ip>/ couldn't be opened anyway: the page listens on 127.0.0.1 only. The page reads what it
+// was opened for (sign in to Grok Bot) from /api/state's setup_intent, as it would from a phone.
 bool setup_qr_show(const std::string&, const std::string&, const std::string&, const std::string&) {
-    return false;
+    net::enter_setup();
+    return true;
 }
 void setup_qr_tick(uint32_t) {}
 void setup_qr_hide() {}
