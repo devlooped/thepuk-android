@@ -1,7 +1,10 @@
 package bot.puk.android
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.graphics.Bitmap
+import android.os.SystemClock
+import android.view.InputDevice
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -62,6 +65,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -123,7 +127,10 @@ private fun ThePukScreen(modifier: Modifier) {
 
     val keys = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    // The remote's keys come here while the settings are closed: at the start, and again each time they close (they
+    // take the focus while open, see ThePukSettings).
+    val settingsOpen by ThePukHost.settingsOpen.collectAsState()
+    LaunchedEffect(settingsOpen) { if (!settingsOpen) runCatching { focus.requestFocus() } }
     Canvas(
         modifier
             .clip(CircleShape)
@@ -145,16 +152,47 @@ private fun ThePukScreen(modifier: Modifier) {
     }
 }
 
+private var downIsButton = false  // the down key held went to the top button
+
+// The centre button held in a conversation hangs up, as the puk's top button does (core/main/app.cpp, BOOT_HANG_MS):
+// a press shorter than HOLD_SHOWN_MS is a tap; from then the call's red half fills, and at HANG_UP_MS it hangs up.
+// Let go before, nothing happens.
+private const val HOLD_SHOWN_MS = 300L
+private const val HANG_UP_MS = 2000L
+private var hangUp: Job? = null      // the centre button held in a conversation
+private var hangUpShown = false      // its red half has started to fill: letting go is no tap
+
 /**
  * A TV remote or a keyboard, for devices without a touch screen: the centre button (or Enter) is a finger on the middle
- * of the screen, so a press taps and holding it opens the settings; left and right swipe between the bots.
+ * of the screen, so a press taps and holding it opens the settings; left and right swipe between the bots. In a
+ * conversation, holding the centre button 2 s hangs up instead, and down is the puk's top button: a press mutes, a 1 s
+ * hold hangs up (ThePuk.button).
  */
 private fun remoteKey(e: KeyEvent, scope: CoroutineScope): Boolean {
     val c = ThePuk.SIZE / 2
     return when (e.key) {
         Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
-            if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) ThePuk.touch(ThePuk.TOUCH_DOWN, c, c)
-            else if (e.type == KeyEventType.KeyUp) ThePuk.touch(ThePuk.TOUCH_UP, c, c)
+            if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) {
+                if (ThePuk.inCall) {
+                    hangUpShown = false
+                    hangUp = scope.launch { holdToHangUp() }
+                } else ThePuk.touch(ThePuk.TOUCH_DOWN, c, c)
+            } else if (e.type == KeyEventType.KeyUp) {
+                val held = hangUp
+                hangUp = null
+                when {
+                    held == null -> ThePuk.touch(ThePuk.TOUCH_UP, c, c)
+                    held.isCompleted -> {}  // hung up
+                    else -> {
+                        held.cancel()
+                        if (hangUpShown) ThePuk.hangUpHold(-1f)  // let go before hanging up
+                        else {
+                            ThePuk.touch(ThePuk.TOUCH_DOWN, c, c)
+                            ThePuk.touch(ThePuk.TOUCH_UP, c, c)
+                        }
+                    }
+                }
+            }
             true
         }
         Key.DirectionLeft, Key.DirectionRight -> {
@@ -172,7 +210,25 @@ private fun remoteKey(e: KeyEvent, scope: CoroutineScope): Boolean {
             }
             true
         }
+        Key.DirectionDown -> when {
+            e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0 -> ThePuk.button(true).also { downIsButton = it }
+            e.type == KeyEventType.KeyUp -> ThePuk.button(false).also { downIsButton = false }
+            else -> downIsButton  // its repeats while held
+        }
         else -> false
+    }
+}
+
+/** The centre button held in a conversation: the call's red half fills from HOLD_SHOWN_MS, and at HANG_UP_MS it hangs up. */
+private suspend fun holdToHangUp() {
+    delay(HOLD_SHOWN_MS)
+    hangUpShown = true
+    val from = SystemClock.uptimeMillis()
+    while (true) {
+        val p = (SystemClock.uptimeMillis() - from).toFloat() / (HANG_UP_MS - HOLD_SHOWN_MS)
+        ThePuk.hangUpHold(p.coerceAtMost(1f))
+        if (p >= 1f) return
+        delay(FRAME_MS)
     }
 }
 
@@ -205,9 +261,29 @@ private suspend fun PointerInputScope.forwardTouches() {
 }
 
 /**
+ * A WebView a TV remote moves through: the remote's down and up go to the page's next and previous control, as Tab and
+ * Shift+Tab, and its centre button clicks the one in focus. Android's WebView only scrolls on them, so the centre button
+ * had nothing to click. A keyboard's arrows (not a D-pad) and left and right (a text field's cursor, the page's tabs)
+ * stay as they are.
+ */
+private class RemoteWebView(context: Context) : WebView(context) {
+    override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean {
+        val meta = when (e.keyCode) {
+            android.view.KeyEvent.KEYCODE_DPAD_DOWN -> 0
+            android.view.KeyEvent.KEYCODE_DPAD_UP -> android.view.KeyEvent.META_SHIFT_ON
+            else -> return super.dispatchKeyEvent(e)
+        }
+        if (!e.isFromSource(InputDevice.SOURCE_DPAD)) return super.dispatchKeyEvent(e)
+        return super.dispatchKeyEvent(
+            android.view.KeyEvent(e.downTime, e.eventTime, e.action, android.view.KeyEvent.KEYCODE_TAB, e.repeatCount, meta)
+        )
+    }
+}
+
+/**
  * thepuk's settings (its own page, served by the library) full screen, while [ThePukHost.settingsOpen]: place it
  * above everything else. The X or back closes it. It stays on its own page: links elsewhere (Grok Bot's sign-in) are
- * not opened here; you sign in by scanning the QR code on the circle.
+ * not opened here; you sign in by scanning the QR code the page shows.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -215,10 +291,14 @@ fun ThePukSettings(background: Color = Color(0xFF0E0E10), buttonColor: Color = C
     val open by ThePukHost.settingsOpen.collectAsState()
     if (!open) return
     BackHandler { ThePukHost.closeSettings() }
+    // The page takes the focus, so a TV remote moves through it and its centre button clicks there; otherwise the
+    // circle underneath keeps the focus and takes those keys as taps.
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     Box(Modifier.fillMaxSize().background(background)) {
         AndroidView(
             factory = { ctx ->
-                WebView(ctx).apply {
+                RemoteWebView(ctx).apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     setBackgroundColor(background.toArgb())  // no white flash while it loads
@@ -230,7 +310,7 @@ fun ThePukSettings(background: Color = Color(0xFF0E0E10), buttonColor: Color = C
                 }
             },
             onRelease = { it.destroy() },
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize().focusRequester(focus)
         )
         Box(
             contentAlignment = Alignment.Center,

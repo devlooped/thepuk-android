@@ -26,7 +26,7 @@ Part of **[open puk](https://puk.bot/open/)**, the puk's open-source side: the [
 - **Real work.** Ask for something that needs tools (web, mail, another bot) and it is handed to the bot's own chat, with its memory and tools. *The puk* speaks the result when it lands.
 - **Wake words.** Say **"Hey Jarvis"** to start talking without touching the screen, or [train a word of your own](#your-own-wake-word).
 - **Jarvis mode.** Optional HUD ring instead of avatars, where every tap talks to one chief bot ([details](https://github.com/devlooped/thepuk/blob/main/doc/usage.md#jarvis-mode)).
-- **Touch or a TV remote.** On a TV, the remote's centre button taps, and left and right change bot.
+- **Touch or a TV remote.** On a TV, the remote's centre button taps, left and right change bot, and in a call down mutes and holding the centre button hangs up.
 - **A widget for your own app.** `ThePukWidget` is a Jetpack Compose widget you can put in a dashboard, a launcher or a kiosk app.
 - **No server of your own.** *The puk* talks straight to Grok Bot and xAI.
 - **The same code as the puk.** The core is used unchanged, so a fix to the Grok Bot protocol reaches Android with the next build.
@@ -135,6 +135,7 @@ setContent {
 | Swipe left/right | Left / Right | Change bot |
 | Tap | Centre button | Idle: start listening. Listening: send now. Thinking/speaking: stop the bot and listen. |
 | Press and hold | Hold the centre button | Settings |
+| Mute / Hang up (the bar at the bottom, in a call) | Down / Hold the centre button 2 s (or down 1 s) | Mute the mic for the call / end the call (the red half fills as you hold; let go early and nothing happens) |
 | Say "Hey puk" or "Che puk" | | Start listening, when idle |
 
 ## Repository layout

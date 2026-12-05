@@ -1,7 +1,8 @@
-// board.h for Android: no panel, touch chip, battery or buttons. LVGL draws the puk's 466x466 screen into one
-// full-frame RGB565 buffer (the same format as an Android RGB_565 Bitmap), which the widget copies out whenever it
-// changed (frame_render); touches arrive from Kotlin (frame_touch) through a small queue, so a quick tap is never
-// lost between two LVGL reads. Brightness belongs to the device, so it is only remembered here.
+// board.h for Android: no panel, touch chip or battery, and the top button only as a TV remote's key (frame_button).
+// LVGL draws the puk's 466x466 screen into one full-frame RGB565 buffer (the same format as an Android RGB_565
+// Bitmap), which the widget copies out whenever it changed (frame_render); touches arrive from Kotlin (frame_touch)
+// through a small queue, so a quick tap is never lost between two LVGL reads. Brightness belongs to the device, so it
+// is only remembered here.
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -36,6 +37,7 @@ esp_codec_dev_handle_t s_spk = nullptr;
 esp_codec_dev_handle_t s_mic = nullptr;
 std::vector<uint16_t> s_fb;           // the screen, RGB565; written by LVGL under its lock
 std::atomic<bool> s_dirty{true};
+std::atomic<bool> s_button{false};    // the top button, held (frame_button)
 
 struct Touch {
     int16_t x, y;
@@ -97,6 +99,8 @@ void frame_touch(int action, int x, int y) {
 
 int frame_brightness_calls() { return s_brightness_calls.load(); }
 
+void frame_button(bool down) { s_button = down; }
+
 namespace board {
 
 esp_err_t init() {
@@ -139,7 +143,7 @@ int battery_mv() { return 0; }
 int battery_percent() { return -1; }
 bool charging() { return false; }
 bool on_cable() { return false; }      // no battery of thepuk's own: the device's power is Android's
-bool boot_button_down() { return false; }
+bool boot_button_down() { return s_button.load(); }
 
 // The rest of the puk's board, as the simulator has it (its sleep code runs only where ext::has_sleep(), which a
 // host build such as this one says no to).

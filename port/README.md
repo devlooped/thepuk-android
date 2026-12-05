@@ -37,6 +37,7 @@ log to logcat through the host layer's `g_sim_log_sink`.
 |---|---|---|
 | Screen | 1.43″ AMOLED | The same 466×466 screen, drawn into a Bitmap and shown as a circle widget |
 | Tap, swipe | Talk, change bot | The same; on a TV remote, the centre button and left/right |
+| Top button | In a call: a press mutes, a hold hangs up | On a TV remote, down, in a call only; holding the centre button 2 s also hangs up |
 | Press and hold | Info card (volume, battery), swipe for the setup QR | The settings page, full screen |
 | Wi-Fi | Its own, with a setup hotspot | Android's (the library reports it); no setup mode |
 | Volume, brightness | Settings | The device's own controls (thepuk's volume setting is ignored) |

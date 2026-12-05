@@ -11,7 +11,7 @@ import android.graphics.Bitmap
  * the touches on, and reacts to the callbacks.
  */
 object ThePuk {
-    const val BRIDGE_VERSION = 2
+    const val BRIDGE_VERSION = 3
     const val SIZE = 466  // the screen is SIZE x SIZE pixels, RGB_565
     const val TOUCH_DOWN = 0
     const val TOUCH_MOVE = 1
@@ -62,6 +62,23 @@ object ThePuk {
         if (running) nativeTouch(action, x, y)
     }
 
+    /**
+     * The puk's top button pressed (down) or let go, for a TV remote's key: in a conversation a press mutes and a 1 s
+     * hold hangs up (the call's red half fills meanwhile). Outside one it does nothing: returns whether it took the key.
+     */
+    fun button(down: Boolean): Boolean = running && nativeButton(down)
+
+    /** Whether a conversation is on (the call's Mute and Hang up show). */
+    val inCall: Boolean get() = running && nativeInCall()
+
+    /**
+     * A hang-up held on a remote: the call's red half filled to p (0..1), as while the puk's top button is held; 1
+     * hangs up, below 0 lets go (nothing happens).
+     */
+    fun hangUpHold(p: Float) {
+        if (running) nativeHangUpHold(p)
+    }
+
     /** Android's network state, whenever it changes: thepuk shows "No Wi-Fi" and holds calls while offline. */
     fun network(connected: Boolean, ip: String = "", ssid: String = "", rssi: Int = 0) {
         if (running) nativeNetwork(connected, ip, ssid, rssi)
@@ -85,4 +102,7 @@ object ThePuk {
     @JvmStatic private external fun nativeTouch(action: Int, x: Int, y: Int)
     @JvmStatic private external fun nativeNetwork(connected: Boolean, ip: String, ssid: String, rssi: Int)
     @JvmStatic private external fun nativeAudioDevices(input: Int, output: Int)
+    @JvmStatic private external fun nativeButton(down: Boolean): Boolean
+    @JvmStatic private external fun nativeInCall(): Boolean
+    @JvmStatic private external fun nativeHangUpHold(p: Float)
 }

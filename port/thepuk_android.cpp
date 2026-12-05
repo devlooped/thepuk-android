@@ -25,7 +25,7 @@
 
 static const char* TAG = "thepuk";
 
-constexpr int BRIDGE_VERSION = 2;
+constexpr int BRIDGE_VERSION = 3;
 constexpr const char* CLASS = "bot/puk/android/ThePuk";
 
 void sim_nvs_set_path(const std::string& path);  // host/shim/sim_nvs.cpp
@@ -152,6 +152,35 @@ void n_network(JNIEnv* env, jclass, jboolean connected, jstring ip, jstring ssid
 
 void n_audio_devices(JNIEnv*, jclass, jint input, jint output) { frame_audio_devices(input, output); }
 
+bool in_call() { return strcmp(app::phase_name(), "idle") != 0; }
+
+jboolean n_in_call(JNIEnv*, jclass) { return in_call() ? JNI_TRUE : JNI_FALSE; }
+
+// The top button from a remote key: held down only in a conversation (there a press mutes and a hold hangs up; idle
+// its press would be standby, which a remote has no use for). Returns whether the key went to the button.
+std::atomic<bool> s_button_held{false};
+jboolean n_button(JNIEnv*, jclass, jboolean down) {
+    if (!down) {
+        if (!s_button_held.exchange(false)) return JNI_FALSE;
+        frame_button(false);
+        return JNI_TRUE;
+    }
+    if (!in_call()) return JNI_FALSE;
+    s_button_held = true;
+    frame_button(true);
+    return JNI_TRUE;
+}
+
+// A hang-up held on a remote (ThePuk.hangUpHold): the call's red half filled to p, as the top button's hold fills it;
+// at 1 the call hangs up, below 0 it is let go.
+void n_hang_up_hold(JNIEnv*, jclass, jfloat p) {
+    {
+        board::LvLock lk;
+        ui::set_call_hold(p >= 1 ? -1 : p);
+    }
+    if (p >= 1 && in_call()) app::trigger_action(ui::Action::HangUp);
+}
+
 const JNINativeMethod METHODS[] = {
     {"nativeBridgeVersion", "()I", (void*)n_bridge_version},
     {"nativeStart", "(Ljava/lang/String;I)I", (void*)n_start},
@@ -159,6 +188,9 @@ const JNINativeMethod METHODS[] = {
     {"nativeTouch", "(III)V", (void*)n_touch},
     {"nativeNetwork", "(ZLjava/lang/String;Ljava/lang/String;I)V", (void*)n_network},
     {"nativeAudioDevices", "(II)V", (void*)n_audio_devices},
+    {"nativeButton", "(Z)Z", (void*)n_button},
+    {"nativeInCall", "()Z", (void*)n_in_call},
+    {"nativeHangUpHold", "(F)V", (void*)n_hang_up_hold},
 };
 
 }  // namespace

@@ -29,7 +29,7 @@ import bot.puk.android.ThePukWidget
 
 /**
  * The puk full screen: tap it to talk, swipe for another bot, press and hold for its settings (on a TV remote: the
- * centre button, left and right, and holding the centre button). The microphone is asked for once; without it the puk
+ * centre button, left and right, and holding the centre button; in a call, down mutes and holding the centre button hangs up). The microphone is asked for once; without it the puk
  * still shows and its settings work, but it hears nothing.
  */
 class MainActivity : ComponentActivity() {

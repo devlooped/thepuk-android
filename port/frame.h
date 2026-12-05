@@ -12,6 +12,8 @@ enum FrameTouch { FRAME_TOUCH_DOWN = 0, FRAME_TOUCH_MOVE = 1, FRAME_TOUCH_UP = 2
 void frame_touch(int action, int x, int y);  // screen coordinates, 0..465
 // How many times thepuk has set the brightness: it does when a tap only wakes the screen or closes a notice.
 int frame_brightness_calls();
+// The puk's top (BOOT) button held down or let go (board::boot_button_down): a TV remote's key, in a conversation.
+void frame_button(bool down);
 
 // audio_aaudio.cpp
 void frame_audio_close();
