@@ -58,7 +58,9 @@ void start(bool, const Callbacks& cb) {
 // The puk's setup mode (BOOT held while offline): on Android, the settings page.
 void enter_setup() { frame_host_open_settings(); }
 bool setup_mode() { return false; }
+void setup_done() {}  // no setup mode to end
 bool connected() { return s_connected; }
+bool started() { return true; }  // Android's own network stack: up before the app starts
 int ap_clients() { return 0; }
 int rssi() { return s_connected ? s_rssi.load() : 0; }
 int rssi_avg() { return rssi(); }
@@ -96,6 +98,9 @@ bool join_network(const std::string& ssid) {
     std::lock_guard<std::mutex> lk(s_mu);
     return s_connected && ssid == s_ssid;
 }
+// No setup hotspot, so no page of its own to add a network on, and none to hold open.
+bool join_from_setup(const std::string&, bool) { return false; }
+void release_setup() {}
 void keep_radio_awake(int) {}  // Android owns the radio
 
 // The account's time zone, for thepuk's own clock and logs (Android's Java side keeps the system zone).
@@ -109,5 +114,7 @@ void apply_timezone(const std::string& tz) {
 
 void reboot_soon() { frame_host_restart(); }
 bool radio_kept_awake() { return false; }  // Android owns the Wi-Fi and its power saving
+void set_dozing(bool) {}
+void update_radio_ps() {}
 
 }  // namespace net

@@ -140,6 +140,7 @@ void set_mic_gain(int db) { sim_audio_set_mic_gain(db); }
 
 // No battery to show: Android shows its own (app.cpp hides it when the percentage is negative).
 int battery_mv() { return 0; }
+int battery_mv_now() { return 0; }
 int battery_percent() { return -1; }
 bool charging() { return false; }
 bool on_cable() { return false; }      // no battery of thepuk's own: the device's power is Android's
@@ -152,6 +153,10 @@ bool duplex() { return sim_audio_duplex(); }  // no: audio_aaudio.cpp says why
 void set_ref_gain(int) {}
 void doze(bool, bool) {}
 bool touch_woke() { return false; }
+bool boot_woke() { return false; }
+void set_wake_cb(void (*)()) {}  // nothing dozes here, so nothing wakes it
+void boost_cpu(bool) {}          // the CPU's speed is Android's
+void render_boost(bool) {}
 void audio_power(bool) {}
 [[noreturn]] void deep_sleep(bool) {  // never called here (no sleep on a host build); it must not return
     for (;;) std::this_thread::sleep_for(std::chrono::hours(1));

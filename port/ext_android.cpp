@@ -25,6 +25,8 @@ bool full_swipe_repaint() { return false; }
 SocketTuning socket_tuning() { return {}; }
 void on_speaker_underrun() {}
 bool force_all_linked() { return false; }
+bool force_linked(const char*) { return false; }
+const char* product_name() { return "Open Puk"; }  // the settings' About page, over the version
 
 void on_early_boot() {}
 void on_boot() {}
@@ -48,6 +50,8 @@ void on_conversation(Conversation) {}
 void on_answer(int, bool) {}
 bool steps_wanted(ui::Steps*) { return false; }
 bool hold_tutorial() { return false; }
+bool alive_allowed() { return true; }
+bool alive_fast_offered() { return false; }
 
 bool touch_override(int32_t*, int32_t*, bool*) { return false; }
 void on_speaker_frame(const int16_t*, size_t, bool) {}
@@ -56,6 +60,7 @@ void on_mic_frame(int16_t*, int16_t*, size_t, float, bool) {}
 bool gate_enabled() { return false; }
 bool gate_claims_valid() { return true; }
 bool gate_allows(const char*) { return true; }
+bool gate_offers(const char*) { return true; }
 std::string gate_account_name() { return {}; }
 std::string gate_idle_hint() { return {}; }
 void gate_on_net_connected() {}
