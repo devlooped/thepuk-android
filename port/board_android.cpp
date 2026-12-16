@@ -157,6 +157,8 @@ bool boot_woke() { return false; }
 void set_wake_cb(void (*)()) {}  // nothing dozes here, so nothing wakes it
 void boost_cpu(bool) {}          // the CPU's speed is Android's
 void render_boost(bool) {}
+void set_scrolling(bool) {}                // the puk's tearing-effect pacing; the frame draws into a plain buffer
+bool lend_draw_buffer(bool) { return true; }  // no radio here to lend LVGL's buffer to
 void audio_power(bool) {}
 [[noreturn]] void deep_sleep(bool) {  // never called here (no sleep on a host build); it must not return
     for (;;) std::this_thread::sleep_for(std::chrono::hours(1));

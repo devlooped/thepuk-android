@@ -148,6 +148,11 @@ add_library(thepuk SHARED
     ${THEPUK_EXT_SOURCES}
     ${WAKEWORD_SOURCES}
 )
+# A core whose sim clients go through the conversation tests' link shaper (sim_link.h) needs it built too; on the
+# frame it is never armed, so what is sent goes straight out.
+if(EXISTS "${THEPUK_SIM}/sim_link.cpp")
+    target_sources(thepuk PRIVATE "${THEPUK_SIM}/sim_link.cpp")
+endif()
 target_compile_definitions(thepuk PRIVATE ${WAKEWORD_DEFS})
 target_include_directories(thepuk PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(thepuk PRIVATE thepuk_core ${WAKEWORD_LIBS} CURL::libcurl OpenSSL::SSL OpenSSL::Crypto
