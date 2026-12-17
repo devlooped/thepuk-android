@@ -50,8 +50,14 @@ void on_conversation(Conversation) {}
 void on_answer(int, bool) {}
 bool steps_wanted(ui::Steps*) { return false; }
 bool hold_tutorial() { return false; }
-bool alive_allowed() { return true; }
-bool alive_fast_offered() { return false; }
+void toggles(Toggle*) {}
+void set_toggle(int, bool) {}
+void settings_to_json(cJSON*) {}
+void settings_from_json(const cJSON*) {}
+uint32_t screen_off_ms(uint32_t ms) { return ms; }
+bool rest_dim_begin(uint32_t*) { return false; }
+bool rest_dim_wanted() { return false; }
+void rest_dim_end() {}
 
 bool touch_override(int32_t*, int32_t*, bool*) { return false; }
 void on_speaker_frame(const int16_t*, size_t, bool) {}
@@ -128,6 +134,8 @@ bool portal_trusted(httpd_req_t*) { return true; }
 bool is_extra_secret_blob(const char*) { return false; }
 
 const PageRenderer* custom_page_renderer() { return nullptr; }
+const HomeBot* home_bot() { return nullptr; }
+const Wear* wear() { return nullptr; }
 bool custom_shape_from_str(const char*, Shape*) { return false; }
 const char* custom_shape_to_str(Shape) { return "circle"; }
 
